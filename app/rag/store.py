@@ -29,12 +29,17 @@ class FaissStore:
             self.index = None
             self.chunks = []
             return False
-        self.index = faiss.read_index(str(self.index_path))
-        if self.expected_dimension is not None and self.index.d != self.expected_dimension:
+        try:
+            index = faiss.read_index(str(self.index_path))
+            raw = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, RuntimeError):
             self.index = None
             self.chunks = []
             return False
-        raw = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+        if self.expected_dimension is not None and index.d != self.expected_dimension:
+            self.index = None
+            self.chunks = []
+            return False
         if isinstance(raw, dict):
             stored_model = raw.get("embedding_model")
             stored_dimension = raw.get("embedding_dimension")
@@ -43,26 +48,41 @@ class FaissStore:
             stored_model = None
             stored_dimension = None
             raw_chunks = raw
+        if not isinstance(raw_chunks, list) or not raw_chunks:
+            self.index = None
+            self.chunks = []
+            return False
         if (
             self.expected_model is not None
             and stored_model != self.expected_model
         ) or (
             stored_dimension is not None
-            and stored_dimension != self.index.d
+            and stored_dimension != index.d
         ):
             self.index = None
             self.chunks = []
             return False
-        self.chunks = [
-            Chunk(
-                text=item["text"],
-                document=item["document"],
-                page=item["page"],
-                checksum=item["checksum"],
-                chunk_id=item["chunk_id"],
-            )
-            for item in raw_chunks
-        ]
+        try:
+            chunks = [
+                Chunk(
+                    text=item["text"],
+                    document=item["document"],
+                    page=item["page"],
+                    checksum=item["checksum"],
+                    chunk_id=item["chunk_id"],
+                )
+                for item in raw_chunks
+            ]
+        except (KeyError, TypeError):
+            self.index = None
+            self.chunks = []
+            return False
+        if len(chunks) != index.ntotal:
+            self.index = None
+            self.chunks = []
+            return False
+        self.index = index
+        self.chunks = chunks
         return True
 
     def replace(

@@ -14,7 +14,7 @@ from slowapi.util import get_remote_address
 from app.api.routes import auth, chat, health, ingest, knowledge
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.rag.embeddings import EmbeddingService
+from app.rag.embeddings import EmbeddingProviderError, EmbeddingService
 from app.rag.pipeline import RagPipeline
 from app.rag.retriever import Retriever
 from app.llm.gemini import GeminiProvider
@@ -22,6 +22,105 @@ from app.services.chat_service import ChatService
 from app.services.conversation_store import ConversationStore
 
 logger = logging.getLogger(__name__)
+
+RENDER_SECRET_CV_PATH = Path("/etc/secrets/Ashford_Rebelo_CV.pdf")
+LOCAL_CV_FILENAME = "Ashford_Rebelo_CV.pdf"
+
+
+def locate_configured_cv(
+    *,
+    cv_path: str | None,
+    base_dir: Path,
+    knowledge_dir: Path,
+    data_dir: Path,
+) -> Path | None:
+    candidates: list[Path] = []
+    if cv_path:
+        candidates.append(Path(cv_path).expanduser())
+    candidates.extend([
+        RENDER_SECRET_CV_PATH,
+        data_dir / LOCAL_CV_FILENAME,
+        knowledge_dir / LOCAL_CV_FILENAME,
+        base_dir / "data" / LOCAL_CV_FILENAME,
+        base_dir / "knowledge" / LOCAL_CV_FILENAME,
+    ])
+
+    seen: set[Path] = set()
+    for candidate in candidates:
+        candidate = candidate.resolve()
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+async def recover_knowledge_base(
+    *,
+    rag_pipeline: RagPipeline,
+    cv_path: str | None,
+    base_dir: Path,
+) -> bool:
+    if rag_pipeline.store.status["status"] == "ready":
+        return True
+
+    cv_file = locate_configured_cv(
+        cv_path=cv_path,
+        base_dir=base_dir,
+        knowledge_dir=rag_pipeline.knowledge_dir,
+        data_dir=rag_pipeline.store.data_dir,
+    )
+    if cv_file is None:
+        recovery_files = [
+            path
+            for path in sorted(rag_pipeline.knowledge_dir.iterdir())
+            if path.is_file() and path.suffix.lower() in {".pdf", ".md", ".markdown"}
+        ] if rag_pipeline.knowledge_dir.exists() else []
+        if not recovery_files:
+            logger.warning(
+                "Knowledge base is not ready and no configured CV was found; "
+                "set CV_PATH or mount Ashford_Rebelo_CV.pdf at /etc/secrets/"
+            )
+            return False
+    else:
+        recovery_files = [cv_file]
+
+    result: dict[str, int | str] | None = None
+    for recovery_file in recovery_files:
+        try:
+            result = await rag_pipeline.ingest_upload(
+                recovery_file.name,
+                recovery_file.read_bytes(),
+            )
+        except EmbeddingProviderError as exc:
+            logger.error(
+                "Automatic knowledge ingestion failed due to the embedding provider "
+                "(document=%s, error=%s)",
+                recovery_file.name,
+                str(exc),
+            )
+            return False
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            logger.error(
+                "Automatic knowledge ingestion failed "
+                "(document=%s, error_type=%s)",
+                recovery_file.name,
+                type(exc).__name__,
+            )
+            return False
+
+    if rag_pipeline.store.status["status"] != "ready":
+        logger.error("Automatic CV ingestion completed but FAISS index is not ready")
+        return False
+    logger.info(
+        "Knowledge base recovered successfully "
+        "(documents_ingested=%s, documents=%d, chunks=%d)",
+        ",".join(path.name for path in recovery_files),
+        int(rag_pipeline.store.status["documents"]),
+        int(rag_pipeline.store.status["chunks"]),
+    )
+    return bool(result)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -56,17 +155,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             retrieval_top_k=app_settings.retrieval_top_k,
             retrieval_min_score=app_settings.retrieval_min_score,
         )
-        if rag_pipeline.store.status["status"] == "not_ready":
-            for knowledge_file in sorted(knowledge_dir.iterdir()):
-                if knowledge_file.is_file() and knowledge_file.suffix.lower() in {
-                    ".pdf",
-                    ".md",
-                    ".markdown",
-                }:
-                    await rag_pipeline.ingest_upload(
-                        knowledge_file.name,
-                        knowledge_file.read_bytes(),
-                    )
+        await recover_knowledge_base(
+            rag_pipeline=rag_pipeline,
+            cv_path=app_settings.cv_path,
+            base_dir=base_dir,
+        )
         app_instance.state.rag_pipeline = rag_pipeline
         app_instance.state.retriever = Retriever(
             rag_pipeline.embeddings,

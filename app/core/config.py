@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     rate_limit_per_minute: Annotated[int, Field(ge=1, le=1000)] = 60
     knowledge_dir: str = "knowledge"
     data_dir: str = "data"
+    cv_path: str | None = None
     chunk_size: Annotated[int, Field(ge=100, le=5000)] = 700
     chunk_overlap: Annotated[int, Field(ge=0, le=1000)] = 120
     max_ingest_bytes: Annotated[int, Field(ge=1024, le=50_000_000)] = 10_485_760

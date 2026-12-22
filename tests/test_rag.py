@@ -9,6 +9,8 @@ from app.rag.loaders import extract_markdown, extract_pdf
 from app.rag.pipeline import RagPipeline
 from app.rag.retriever import Retriever
 from app.rag.store import FaissStore
+from app.rag.embeddings import EmbeddingProviderError
+from app.main import recover_knowledge_base
 import pymupdf
 
 
@@ -173,3 +175,121 @@ def test_retriever_skips_embedding_when_index_is_not_ready():
     retriever = Retriever(UnusedEmbeddings(), EmptyStore(), top_k=5, minimum_score=0.35)
 
     assert asyncio.run(retriever.search("What projects has Ashford built?")) == []
+
+
+def test_startup_recovers_missing_index_from_configured_cv(tmp_path: Path):
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_text((72, 72), "Ashford rebuilt the knowledge base")
+    cv_bytes = pdf.tobytes()
+    pdf.close()
+    cv_path = tmp_path / "Ashford_Rebelo_CV.pdf"
+    cv_path.write_bytes(cv_bytes)
+
+    class FakeEmbeddings:
+        dimensions = 2
+        model = "gemini-embedding-001"
+
+        async def embed(self, texts, *, task_type):
+            return np.tile(np.asarray([[1.0, 0.0]], dtype=np.float32), (len(texts), 1))
+
+    pipeline = RagPipeline(
+        knowledge_dir=tmp_path / "knowledge",
+        data_dir=tmp_path / "data",
+        embeddings=FakeEmbeddings(),
+        chunk_size=700,
+        chunk_overlap=120,
+        retrieval_top_k=5,
+        retrieval_min_score=0.35,
+    )
+
+    recovered = asyncio.run(
+        recover_knowledge_base(
+            rag_pipeline=pipeline,
+            cv_path=str(cv_path),
+            base_dir=tmp_path,
+        )
+    )
+
+    assert recovered is True
+    assert pipeline.store.status == {
+        "status": "ready",
+        "documents": 1,
+        "chunks": 1,
+    }
+    assert (tmp_path / "data" / "knowledge.faiss").exists()
+    assert (tmp_path / "data" / "knowledge.json").exists()
+
+
+def test_startup_missing_cv_keeps_index_not_ready(tmp_path: Path):
+    class EmptyStore:
+        data_dir = tmp_path / "data"
+        status = {"status": "not_ready", "documents": 0, "chunks": 0}
+
+    class EmptyPipeline:
+        knowledge_dir = tmp_path / "knowledge"
+        store = EmptyStore()
+
+    recovered = asyncio.run(
+        recover_knowledge_base(
+            rag_pipeline=EmptyPipeline(),
+            cv_path=str(tmp_path / "missing.pdf"),
+            base_dir=tmp_path,
+        )
+    )
+
+    assert recovered is False
+    assert EmptyPipeline.store.status["status"] == "not_ready"
+
+
+def test_startup_embedding_failure_keeps_index_not_ready(tmp_path: Path):
+    cv_path = tmp_path / "Ashford_Rebelo_CV.pdf"
+    cv_path.write_bytes(b"%PDF-1.4")
+
+    class FailingStore:
+        data_dir = tmp_path / "data"
+        status = {"status": "not_ready", "documents": 0, "chunks": 0}
+
+    class FailingPipeline:
+        knowledge_dir = tmp_path / "knowledge"
+        store = FailingStore()
+
+        async def ingest_upload(self, filename, data):
+            raise EmbeddingProviderError("Gemini embedding request failed with status 503")
+
+    recovered = asyncio.run(
+        recover_knowledge_base(
+            rag_pipeline=FailingPipeline(),
+            cv_path=str(cv_path),
+            base_dir=tmp_path,
+        )
+    )
+
+    assert recovered is False
+    assert FailingPipeline.store.status["status"] == "not_ready"
+
+
+def test_startup_skips_duplicate_ingestion_when_index_is_ready(tmp_path: Path):
+    cv_path = tmp_path / "Ashford_Rebelo_CV.pdf"
+    cv_path.write_bytes(b"%PDF-1.4")
+
+    class ReadyStore:
+        data_dir = tmp_path / "data"
+        status = {"status": "ready", "documents": 1, "chunks": 3}
+
+    class ReadyPipeline:
+        knowledge_dir = tmp_path / "knowledge"
+        store = ReadyStore()
+
+        async def ingest_upload(self, filename, data):
+            raise AssertionError("Already populated index must not be re-ingested")
+
+    recovered = asyncio.run(
+        recover_knowledge_base(
+            rag_pipeline=ReadyPipeline(),
+            cv_path=str(cv_path),
+            base_dir=tmp_path,
+        )
+    )
+
+    assert recovered is True
