@@ -43,8 +43,8 @@ class FaissStore:
         index = faiss.IndexFlatIP(dimension)
         index.add(vectors)
 
-        temp_index = self.index_path.with_suffix(".tmp")
-        temp_metadata = self.metadata_path.with_suffix(".tmp")
+        temp_index = self.data_dir / "knowledge.faiss.tmp"
+        temp_metadata = self.data_dir / "knowledge.json.tmp"
         faiss.write_index(index, str(temp_index))
         temp_metadata.write_text(
             json.dumps(

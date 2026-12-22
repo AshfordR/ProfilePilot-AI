@@ -1,7 +1,7 @@
 import hashlib
 from pathlib import Path
 
-import fitz
+import pymupdf
 
 from app.rag.chunker import chunk_text
 from app.rag.models import Chunk
@@ -14,7 +14,7 @@ def pdf_checksum(data: bytes) -> str:
 def extract_pdf(data: bytes, *, filename: str, chunk_size: int, overlap: int) -> list[Chunk]:
     checksum = pdf_checksum(data)
     chunks: list[Chunk] = []
-    with fitz.open(stream=data, filetype="pdf") as document:
+    with pymupdf.open(stream=data, filetype="pdf") as document:
         for page_number, page in enumerate(document, start=1):
             page_text = page.get_text("text")
             chunks.extend(

@@ -1,11 +1,11 @@
 from pathlib import Path
 
-import faiss
 import numpy as np
 
 from app.rag.chunker import chunk_text
-from app.rag.loaders import extract_markdown
+from app.rag.loaders import extract_markdown, extract_pdf
 from app.rag.store import FaissStore
+import pymupdf
 
 
 def test_markdown_is_chunked_with_metadata():
@@ -38,6 +38,26 @@ def test_chunker_preserves_overlap_and_page_metadata():
     assert len(chunks) >= 2
     assert all(chunk.document == "cv.pdf" for chunk in chunks)
     assert all(chunk.page == 2 for chunk in chunks)
+
+
+def test_pdf_is_extracted_with_page_metadata():
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_text((72, 72), "Ashford is a Generative AI Engineer")
+    pdf_bytes = pdf.tobytes()
+    pdf.close()
+
+    chunks = extract_pdf(
+        pdf_bytes,
+        filename="cv.pdf",
+        chunk_size=700,
+        overlap=120,
+    )
+
+    assert len(chunks) == 1
+    assert chunks[0].document == "cv.pdf"
+    assert chunks[0].page == 1
+    assert "Generative AI Engineer" in chunks[0].text
 
 
 def test_faiss_store_persists_and_searches(tmp_path: Path):
