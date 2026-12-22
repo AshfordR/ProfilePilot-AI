@@ -49,6 +49,21 @@ uvicorn app.main:app --reload
 - Conversation context is process-local and is not shared across service instances or retained after restart.
 - Context limits are configurable with `CONVERSATION_TTL_SECONDS`, `CONVERSATION_MAX_MESSAGES`, and `CONVERSATION_MAX_COUNT`.
 
+- `GEMINI_MODEL` controls response generation independently of `GEMINI_EMBEDDING_MODEL` (`gemini-embedding-001`). Changing `GEMINI_MODEL` does **not** require re-ingesting the FAISS index.
+
+## Diagnosing and testing Gemini models
+
+To verify that a generation model supports `generateContent` and responds quickly (bypassing RAG and FAISS), run:
+
+```powershell
+python scripts/gemini_check.py
+python scripts/gemini_check.py --model gemini-3.5-flash-lite
+```
+
+The diagnostic checks `GET /models/<model>` for `generateContent` support, sends a minimal `"Reply only: ok"` prompt to `:generateContent`, and prints sanitized JSON with HTTP status codes, durations, `model_version`, and redacted error details (never API keys or prompts). It exits with code `0` on success and `1` on failure.
+
+If `gemini-flash-latest` returns persistent HTTP `503 UNAVAILABLE` or `ReadTimeout`, set `GEMINI_MODEL` to another supported model (for example `gemini-3.5-flash-lite` or `gemini-flash-lite-latest`) in `.env` or your hosting platform's environment variables and redeploy.
+
 ## Tests
 
 ```powershell

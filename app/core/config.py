@@ -60,6 +60,16 @@ class Settings(BaseSettings):
                 raise ValueError(f"CORS origin must be an HTTP(S) origin without a path: {origin}")
         return origins
 
+    @field_validator("gemini_model")
+    @classmethod
+    def validate_gemini_model(cls, model: str) -> str:
+        normalized = model.strip()
+        if normalized.startswith("models/"):
+            normalized = normalized[len("models/") :].strip()
+        if not normalized or "/" in normalized or "?" in normalized or "#" in normalized:
+            raise ValueError("GEMINI_MODEL must be a valid Gemini model ID")
+        return normalized
+
     @field_validator("jwt_secret_key")
     @classmethod
     def validate_jwt_secret(cls, secret: SecretStr | None) -> SecretStr | None:
