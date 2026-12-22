@@ -49,13 +49,13 @@ def test_ingestion_requires_valid_bearer_token(client):
         json={"username": "admin", "password": "local-test-password"},
     )
     token = token_response.json()["access_token"]
-    authorized = client.post(
+    authorized_missing_file = client.post(
         "/api/ingest",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert unauthorized.status_code == 401
-    assert authorized.status_code == 503
+    assert authorized_missing_file.status_code == 422
 
 
 def test_cors_allows_configured_origin_only(client):
@@ -76,3 +76,12 @@ def test_cors_allows_configured_origin_only(client):
 
     assert allowed.headers["access-control-allow-origin"] == "https://ashfordr.github.io"
     assert "access-control-allow-origin" not in rejected.headers
+
+
+def test_markdown_ingestion_rejects_by_extension_without_jwt(client):
+    response = client.post(
+        "/api/ingest",
+        files={"file": ("notes.txt", b"not supported", "text/plain")},
+    )
+
+    assert response.status_code == 401

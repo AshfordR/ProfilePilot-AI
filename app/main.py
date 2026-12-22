@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,6 +14,8 @@ from slowapi.util import get_remote_address
 from app.api.routes import auth, chat, health, ingest, knowledge
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.rag.pipeline import RagPipeline
+from app.rag.retriever import Retriever
 
 logger = logging.getLogger(__name__)
 
@@ -22,11 +25,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app_settings = settings or get_settings()
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         if bool(app_settings.admin_username) != bool(app_settings.admin_password):
             raise RuntimeError("Set both ADMIN_USERNAME and ADMIN_PASSWORD, or neither")
         if app_settings.admin_username and not app_settings.jwt_secret_key:
             raise RuntimeError("JWT_SECRET_KEY is required when admin credentials are configured")
+        base_dir = Path(__file__).resolve().parents[1]
+        knowledge_dir = Path(app_settings.knowledge_dir)
+        if not knowledge_dir.is_absolute():
+            knowledge_dir = base_dir / knowledge_dir
+        data_dir = Path(app_settings.data_dir)
+        if not data_dir.is_absolute():
+            data_dir = base_dir / data_dir
+        rag_pipeline = RagPipeline(
+            knowledge_dir=knowledge_dir,
+            data_dir=data_dir,
+            embedding_model=app_settings.embedding_model,
+            chunk_size=app_settings.chunk_size,
+            chunk_overlap=app_settings.chunk_overlap,
+            retrieval_top_k=app_settings.retrieval_top_k,
+            retrieval_min_score=app_settings.retrieval_min_score,
+        )
+        app_instance.state.rag_pipeline = rag_pipeline
+        app_instance.state.retriever = Retriever(
+            rag_pipeline.embeddings,
+            rag_pipeline.store,
+            app_settings.retrieval_top_k,
+            app_settings.retrieval_min_score,
+        )
         yield
 
     app = FastAPI(

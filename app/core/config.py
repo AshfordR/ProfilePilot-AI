@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     jwt_issuer: str = "ashford-ai-portfolio-assistant"
     access_token_expire_minutes: Annotated[int, Field(ge=5, le=1440)] = 30
     rate_limit_per_minute: Annotated[int, Field(ge=1, le=1000)] = 60
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    knowledge_dir: str = "knowledge"
+    data_dir: str = "data"
+    chunk_size: Annotated[int, Field(ge=100, le=5000)] = 700
+    chunk_overlap: Annotated[int, Field(ge=0, le=1000)] = 120
+    max_ingest_bytes: Annotated[int, Field(ge=1024, le=50_000_000)] = 10_485_760
+    retrieval_top_k: Annotated[int, Field(ge=1, le=20)] = 5
+    retrieval_min_score: Annotated[float, Field(ge=0.0, le=1.0)] = 0.35
 
     @field_validator("cors_origins")
     @classmethod
