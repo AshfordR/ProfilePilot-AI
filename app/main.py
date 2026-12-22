@@ -18,6 +18,7 @@ from app.rag.pipeline import RagPipeline
 from app.rag.retriever import Retriever
 from app.llm.gemini import GeminiProvider
 from app.services.chat_service import ChatService
+from app.services.conversation_store import ConversationStore
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app_instance.state.chat_service = ChatService(
                 retriever=app_instance.state.retriever,
                 llm=provider,
+                conversations=ConversationStore(
+                    ttl_seconds=app_settings.conversation_ttl_seconds,
+                    max_messages=app_settings.conversation_max_messages,
+                    max_conversations=app_settings.conversation_max_count,
+                ),
             )
         yield
 

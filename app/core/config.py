@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-flash-latest"
     gemini_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    conversation_ttl_seconds: Annotated[int, Field(ge=60, le=86_400)] = 1800
+    conversation_max_messages: Annotated[int, Field(ge=2, le=40)] = 12
+    conversation_max_count: Annotated[int, Field(ge=1, le=10_000)] = 1000
 
     @field_validator("cors_origins")
     @classmethod

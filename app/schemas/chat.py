@@ -7,6 +7,7 @@ class ChatRequest(BaseModel):
 
 
 class ChatSource(BaseModel):
+    source_id: str
     document: str
     page: int | None = None
     excerpt: str

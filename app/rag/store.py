@@ -79,6 +79,7 @@ class FaissStore:
             chunk = self.chunks[int(index)]
             results.append(
                 SearchResult(
+                    chunk_id=chunk.chunk_id,
                     text=chunk.text,
                     document=chunk.document,
                     page=chunk.page,

@@ -12,6 +12,7 @@ class Chunk:
 
 @dataclass(frozen=True)
 class SearchResult:
+    chunk_id: str
     text: str
     document: str
     page: int | None
