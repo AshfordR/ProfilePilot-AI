@@ -61,6 +61,8 @@ def test_chat_returns_structured_sources():
     assert response.sources[0].document == "cv.pdf"
     assert response.sources[0].page == 1
     assert response.sources[0].source_id == "abc123:1"
+    assert "standard Markdown" in llm.request[0]
+    assert "Do not escape Markdown delimiters" in llm.request[0]
     assert "RAG systems" in llm.request[1]
     assert response.conversation_id
 
@@ -155,3 +157,138 @@ def test_prior_domain_context_does_not_whitelist_unrelated_questions():
 
     assert "professional-domain question" in response.answer
     assert retriever.last_question is None
+
+
+def test_chat_unescapes_markdown_markers_without_touching_code_or_paths():
+    class EscapedMarkdownLlm:
+        def __init__(self):
+            self.system_prompt = None
+
+        async def generate(self, system_prompt, _user_prompt):
+            self.system_prompt = system_prompt
+            return (
+                r"\#\# Skills" + "\n"
+                + r"- \*\*Languages:\*\* Python, SQL" + "\n"
+                + r"- \_Backend:\_ FastAPI" + "\n"
+                + r"- Path: C:\Users\ashford\app\d+" + "\n"
+                + r"- Literal: \\*keep*" + "\n"
+                + r"- Inline code: `\*\*keep\*\*` and `foo\_bar`" + "\n"
+                + "```python\n"
+                + r"pattern = r'\*\*keep\*\*'" + "\n"
+                + "```"
+            )
+
+    llm = EscapedMarkdownLlm()
+    service = ChatService(
+        retriever=FakeRetriever(
+            [
+                SearchResult(
+                    chunk_id="cv:1",
+                    text="Ashford uses Python, SQL, and FastAPI.",
+                    document="Ashford_Rebelo_CV.pdf",
+                    page=1,
+                    score=0.81,
+                )
+            ]
+        ),
+        llm=llm,
+        conversations=ConversationStore(),
+    )
+
+    response = asyncio.run(service.answer("What are Ashford's skills?", None))
+
+    assert "Do not escape Markdown formatting characters" in llm.system_prompt
+    assert "sources are returned separately" in llm.system_prompt
+    assert "## Skills" in response.answer
+    assert "- **Languages:** Python, SQL" in response.answer
+    assert "- _Backend:_ FastAPI" in response.answer
+    assert r"Path: C:\Users\ashford\app\d+" in response.answer
+    assert r"Literal: \\*keep*" in response.answer
+    assert r"Inline code: `\*\*keep\*\*` and `foo\_bar`" in response.answer
+    assert r"pattern = r'\*\*keep\*\*'" in response.answer
+
+
+def test_chat_deduplicates_sources_by_document_and_page_keeping_best_score():
+    results = [
+        SearchResult(
+            chunk_id="cv:2",
+            text="Lower scoring excerpt from page 1.",
+            document="Ashford_Rebelo_CV.pdf",
+            page=1,
+            score=0.62,
+        ),
+        SearchResult(
+            chunk_id="cv:1",
+            text="Highest   scoring   excerpt   from page 1.",
+            document="Ashford_Rebelo_CV.pdf",
+            page=1,
+            score=0.79,
+        ),
+        SearchResult(
+            chunk_id="cv:3",
+            text="Excerpt from page 2.",
+            document="Ashford_Rebelo_CV.pdf",
+            page=2,
+            score=0.71,
+        ),
+        SearchResult(
+            chunk_id="notes:1",
+            text="Lower scoring markdown note.",
+            document="projects.md",
+            page=None,
+            score=0.55,
+        ),
+        SearchResult(
+            chunk_id="notes:2",
+            text="Higher scoring markdown note.",
+            document="projects.md",
+            page=None,
+            score=0.68,
+        ),
+    ]
+    llm = FakeLlm()
+    service = ChatService(
+        retriever=FakeRetriever(results),
+        llm=llm,
+        conversations=ConversationStore(),
+    )
+
+    response = asyncio.run(service.answer("What projects has Ashford built?", None))
+
+    # All retrieved chunks are still passed to the LLM as evidence.
+    assert "Lower scoring excerpt from page 1." in llm.request[1]
+    assert "Lower scoring markdown note." in llm.request[1]
+
+    # Returned sources are deduplicated by (document, page), ordered by score descending.
+    assert [(s.source_id, s.document, s.page, s.score) for s in response.sources] == [
+        ("cv:1", "Ashford_Rebelo_CV.pdf", 1, 0.79),
+        ("cv:3", "Ashford_Rebelo_CV.pdf", 2, 0.71),
+        ("notes:2", "projects.md", None, 0.68),
+    ]
+    assert response.sources[0].excerpt == "Highest scoring excerpt from page 1."
+
+
+def test_chat_excerpt_truncates_cleanly_at_word_boundary():
+    long_text = "word " * 120
+    service = ChatService(
+        retriever=FakeRetriever(
+            [
+                SearchResult(
+                    chunk_id="cv:1",
+                    text=long_text,
+                    document="cv.pdf",
+                    page=1,
+                    score=0.8,
+                )
+            ]
+        ),
+        llm=FakeLlm(),
+        conversations=ConversationStore(),
+    )
+
+    response = asyncio.run(service.answer("What is Ashford's experience?", None))
+
+    excerpt = response.sources[0].excerpt
+    assert excerpt.endswith("…")
+    assert len(excerpt) <= 501
+    assert excerpt[:-1].endswith("word")
