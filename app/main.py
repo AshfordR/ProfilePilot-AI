@@ -16,6 +16,8 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.rag.pipeline import RagPipeline
 from app.rag.retriever import Retriever
+from app.llm.gemini import GeminiProvider
+from app.services.chat_service import ChatService
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             retrieval_top_k=app_settings.retrieval_top_k,
             retrieval_min_score=app_settings.retrieval_min_score,
         )
+        if rag_pipeline.store.status["status"] == "not_ready":
+            for knowledge_file in sorted(knowledge_dir.iterdir()):
+                if knowledge_file.is_file() and knowledge_file.suffix.lower() in {
+                    ".pdf",
+                    ".md",
+                    ".markdown",
+                }:
+                    rag_pipeline.ingest_upload(
+                        knowledge_file.name,
+                        knowledge_file.read_bytes(),
+                    )
         app_instance.state.rag_pipeline = rag_pipeline
         app_instance.state.retriever = Retriever(
             rag_pipeline.embeddings,
@@ -53,6 +66,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app_settings.retrieval_top_k,
             app_settings.retrieval_min_score,
         )
+        if app_settings.gemini_api_key:
+            provider = GeminiProvider(
+                api_key=app_settings.gemini_api_key,
+                model=app_settings.gemini_model,
+                base_url=app_settings.gemini_api_base_url,
+            )
+            app_instance.state.chat_service = ChatService(
+                retriever=app_instance.state.retriever,
+                llm=provider,
+            )
         yield
 
     app = FastAPI(

@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     max_ingest_bytes: Annotated[int, Field(ge=1024, le=50_000_000)] = 10_485_760
     retrieval_top_k: Annotated[int, Field(ge=1, le=20)] = 5
     retrieval_min_score: Annotated[float, Field(ge=0.0, le=1.0)] = 0.35
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-flash-latest"
+    gemini_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
 
     @field_validator("cors_origins")
     @classmethod

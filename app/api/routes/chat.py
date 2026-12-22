@@ -1,13 +1,26 @@
 from fastapi import APIRouter, HTTPException, Request, status
+import logging
 
-from app.schemas.chat import ChatRequest
+from app.schemas.chat import ChatRequest, ChatResponse
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
 
 @router.post("/chat")
-def chat(_: ChatRequest) -> None:
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Grounded chat is not available until RAG is initialized",
-    )
+async def chat(payload: ChatRequest, request: Request) -> ChatResponse:
+    chat_service = getattr(request.app.state, "chat_service", None)
+    if chat_service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Chat is not configured",
+        )
+    try:
+        return await chat_service.answer(payload.question, payload.conversation_id)
+    except RuntimeError as exc:
+        logger.exception("Gemini chat generation failed")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The configured language model could not generate a response",
+        ) from exc

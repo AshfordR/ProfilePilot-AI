@@ -2,9 +2,9 @@
 
 Independent FastAPI service for a professional-domain Ashford Rebelo portfolio assistant. This service is separate from the React/Vite portfolio and does not contain frontend build dependencies.
 
-## Phase 3 status
+## Phase 4 status
 
-The API foundation, JWT authentication, PDF/Markdown ingestion, chunking with source metadata, local embeddings, FAISS indexing, and semantic retrieval are implemented. Grounded LLM chat is intentionally not implemented until Phase 4.
+The API foundation, JWT authentication, PDF/Markdown ingestion, chunking with source metadata, local embeddings, FAISS indexing, semantic retrieval, and grounded Gemini chat are implemented. Conversation follow-up state remains pending Phase 5.
 
 ## Requirements
 
