@@ -3,6 +3,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request, status
 
 from app.core.security import require_admin
+from app.rag.embeddings import EmbeddingProviderError
 
 router = APIRouter(prefix="/api", tags=["knowledge ingestion"])
 
@@ -30,8 +31,13 @@ async def ingest(
 
     pipeline = request.app.state.rag_pipeline
     try:
-        return pipeline.ingest_upload(filename, data)
+        return await pipeline.ingest_upload(filename, data)
+    except EmbeddingProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The embedding provider could not process the document",
+        ) from exc
     except UnicodeDecodeError as exc:
         raise HTTPException(status_code=422, detail="Markdown file must be UTF-8 encoded") from exc
-    except (ValueError, RuntimeError) as exc:
+    except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

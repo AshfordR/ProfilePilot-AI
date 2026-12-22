@@ -7,11 +7,12 @@ from app.services.domain_guard import validate_professional_domain
 
 
 class FakeRetriever:
-    def __init__(self, results):
+    def __init__(self, results, *, ready=True):
         self.results = results
         self.last_question = None
+        self.is_ready = ready
 
-    def search(self, question):
+    async def search(self, question):
         self.last_question = question
         return self.results
 
@@ -66,7 +67,7 @@ def test_chat_returns_structured_sources():
 
 def test_chat_refuses_when_no_evidence_exists():
     service = ChatService(
-        retriever=FakeRetriever([]),
+        retriever=FakeRetriever([], ready=True),
         llm=FakeLlm(),
         conversations=ConversationStore(),
     )
@@ -77,6 +78,16 @@ def test_chat_refuses_when_no_evidence_exists():
 
     assert "don't have enough verified knowledge" in response.answer
     assert response.sources == []
+
+
+def test_chat_reports_unready_index_without_calling_embedding_service():
+    retriever = FakeRetriever([], ready=False)
+    service = ChatService(retriever, FakeLlm(), ConversationStore())
+
+    response = asyncio.run(service.answer("What projects has Ashford built?", None))
+
+    assert "knowledge index is not ready" in response.answer
+    assert retriever.last_question is None
 
 
 def test_followup_uses_history_for_retrieval_and_prompt():

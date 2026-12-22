@@ -11,7 +11,7 @@ class RagPipeline:
         *,
         knowledge_dir: Path,
         data_dir: Path,
-        embedding_model: str,
+        embeddings: EmbeddingService,
         chunk_size: int,
         chunk_overlap: int,
         retrieval_top_k: int,
@@ -19,14 +19,18 @@ class RagPipeline:
     ) -> None:
         self.knowledge_dir = knowledge_dir
         self.knowledge_dir.mkdir(parents=True, exist_ok=True)
-        self.store = FaissStore(data_dir)
-        self.embeddings = EmbeddingService(embedding_model)
+        self.embeddings = embeddings
+        self.store = FaissStore(
+            data_dir,
+            expected_dimension=embeddings.dimensions,
+            expected_model=embeddings.model,
+        )
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.retrieval_top_k = retrieval_top_k
         self.retrieval_min_score = retrieval_min_score
 
-    def ingest_upload(self, filename: str, data: bytes) -> dict[str, int | str]:
+    async def ingest_upload(self, filename: str, data: bytes) -> dict[str, int | str]:
         chunks = ingest_bytes(
             data,
             filename=filename,
@@ -36,17 +40,19 @@ class RagPipeline:
         if not chunks:
             raise ValueError("The document contained no usable text")
 
-        stored_path = self.knowledge_dir / filename
-        stored_path.write_bytes(data)
-
         all_chunks = [
             existing_chunk
             for existing_chunk in self.store.chunks
             if existing_chunk.document != filename
         ]
         all_chunks.extend(chunks)
-        all_vectors = self.embeddings.embed([chunk.text for chunk in all_chunks])
-        self.store.replace(all_chunks, all_vectors)
+        all_vectors = await self.embeddings.embed(
+            [chunk.text for chunk in all_chunks],
+            task_type="RETRIEVAL_DOCUMENT",
+        )
+        self.store.replace(all_chunks, all_vectors, embedding_model=self.embeddings.model)
+        stored_path = self.knowledge_dir / filename
+        stored_path.write_bytes(data)
         return {
             "status": "ingested",
             "document": filename,

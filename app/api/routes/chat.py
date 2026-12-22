@@ -19,8 +19,8 @@ async def chat(payload: ChatRequest, request: Request) -> ChatResponse:
     try:
         return await chat_service.answer(payload.question, payload.conversation_id)
     except RuntimeError as exc:
-        logger.exception("Gemini chat generation failed")
+        logger.exception("Gemini-backed chat request failed")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The configured language model could not generate a response",
+            detail="The configured Gemini services could not process the request",
         ) from exc

@@ -1,9 +1,13 @@
 from pathlib import Path
+import asyncio
 
 import numpy as np
 
 from app.rag.chunker import chunk_text
+from app.rag.embeddings import EmbeddingService
 from app.rag.loaders import extract_markdown, extract_pdf
+from app.rag.pipeline import RagPipeline
+from app.rag.retriever import Retriever
 from app.rag.store import FaissStore
 import pymupdf
 
@@ -83,3 +87,89 @@ def test_faiss_store_persists_and_searches(tmp_path: Path):
     assert results[0].text == "Python FastAPI RAG engineering"
     assert results[0].document == "cv.pdf"
     assert results[0].page == 1
+
+
+def test_faiss_store_marks_old_embedding_dimensions_not_ready(tmp_path: Path):
+    store = FaissStore(tmp_path)
+    store.replace(
+        [
+            __import__("app.rag.models", fromlist=["Chunk"]).Chunk(
+                text="Previous local model vector",
+                document="cv.pdf",
+                page=1,
+                checksum="b" * 64,
+                chunk_id="b" * 12 + ":1",
+            )
+        ],
+        np.asarray([[1.0, 0.0]], dtype=np.float32),
+    )
+
+    migrated = FaissStore(tmp_path, expected_dimension=3)
+
+    assert migrated.status["status"] == "not_ready"
+    assert migrated.status["chunks"] == 0
+    assert (tmp_path / "knowledge.faiss").exists()
+
+
+def test_faiss_store_marks_different_embedding_model_not_ready(tmp_path: Path):
+    store = FaissStore(tmp_path)
+    store.replace(
+        [
+            __import__("app.rag.models", fromlist=["Chunk"]).Chunk(
+                text="Previous model vector",
+                document="cv.pdf",
+                page=1,
+                checksum="c" * 64,
+                chunk_id="c" * 12 + ":1",
+            )
+        ],
+        np.asarray([[1.0, 0.0]], dtype=np.float32),
+        embedding_model="old-model",
+    )
+
+    migrated = FaissStore(tmp_path, expected_model="gemini-embedding-001")
+
+    assert migrated.status["status"] == "not_ready"
+    assert migrated.status["chunks"] == 0
+    assert (tmp_path / "knowledge.json").exists()
+
+
+def test_pipeline_uses_hosted_embeddings_and_keeps_faiss(tmp_path: Path):
+    class FakeEmbeddings:
+        dimensions = 2
+        model = "gemini-embedding-001"
+
+        async def embed(self, texts, *, task_type):
+            assert task_type == "RETRIEVAL_DOCUMENT"
+            return np.tile(np.asarray([[1.0, 0.0]], dtype=np.float32), (len(texts), 1))
+
+    pipeline = RagPipeline(
+        knowledge_dir=tmp_path / "knowledge",
+        data_dir=tmp_path / "data",
+        embeddings=FakeEmbeddings(),
+        chunk_size=700,
+        chunk_overlap=120,
+        retrieval_top_k=5,
+        retrieval_min_score=0.35,
+    )
+
+    result = asyncio.run(
+        pipeline.ingest_upload("cv.md", b"# Experience\nAshford built FastAPI services.")
+    )
+
+    assert result["status"] == "ingested"
+    assert pipeline.store.status["status"] == "ready"
+    assert (tmp_path / "knowledge" / "cv.md").exists()
+
+
+def test_retriever_skips_embedding_when_index_is_not_ready():
+    class EmptyStore:
+        status = {"status": "not_ready"}
+
+    class UnusedEmbeddings:
+        async def embed(self, *_args, **_kwargs):
+            raise AssertionError("Should not call hosted embeddings without an index")
+
+    retriever = Retriever(UnusedEmbeddings(), EmptyStore(), top_k=5, minimum_score=0.35)
+
+    assert asyncio.run(retriever.search("What projects has Ashford built?")) == []

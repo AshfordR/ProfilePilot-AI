@@ -8,8 +8,15 @@ from app.rag.models import Chunk, SearchResult
 
 
 class FaissStore:
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(
+        self,
+        data_dir: Path,
+        expected_dimension: int | None = None,
+        expected_model: str | None = None,
+    ) -> None:
         self.data_dir = data_dir
+        self.expected_dimension = expected_dimension
+        self.expected_model = expected_model
         self.index_path = data_dir / "knowledge.faiss"
         self.metadata_path = data_dir / "knowledge.json"
         self.index: faiss.Index | None = None
@@ -23,7 +30,29 @@ class FaissStore:
             self.chunks = []
             return False
         self.index = faiss.read_index(str(self.index_path))
+        if self.expected_dimension is not None and self.index.d != self.expected_dimension:
+            self.index = None
+            self.chunks = []
+            return False
         raw = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            stored_model = raw.get("embedding_model")
+            stored_dimension = raw.get("embedding_dimension")
+            raw_chunks = raw.get("chunks")
+        else:
+            stored_model = None
+            stored_dimension = None
+            raw_chunks = raw
+        if (
+            self.expected_model is not None
+            and stored_model != self.expected_model
+        ) or (
+            stored_dimension is not None
+            and stored_dimension != self.index.d
+        ):
+            self.index = None
+            self.chunks = []
+            return False
         self.chunks = [
             Chunk(
                 text=item["text"],
@@ -32,11 +61,16 @@ class FaissStore:
                 checksum=item["checksum"],
                 chunk_id=item["chunk_id"],
             )
-            for item in raw
+            for item in raw_chunks
         ]
         return True
 
-    def replace(self, chunks: list[Chunk], vectors: np.ndarray) -> None:
+    def replace(
+        self,
+        chunks: list[Chunk],
+        vectors: np.ndarray,
+        embedding_model: str | None = None,
+    ) -> None:
         if not chunks:
             raise ValueError("Cannot build an index without knowledge chunks")
         dimension = vectors.shape[1]
@@ -48,16 +82,20 @@ class FaissStore:
         faiss.write_index(index, str(temp_index))
         temp_metadata.write_text(
             json.dumps(
-                [
-                    {
-                        "text": chunk.text,
-                        "document": chunk.document,
-                        "page": chunk.page,
-                        "checksum": chunk.checksum,
-                        "chunk_id": chunk.chunk_id,
-                    }
-                    for chunk in chunks
-                ],
+                {
+                    "embedding_model": embedding_model,
+                    "embedding_dimension": dimension,
+                    "chunks": [
+                        {
+                            "text": chunk.text,
+                            "document": chunk.document,
+                            "page": chunk.page,
+                            "checksum": chunk.checksum,
+                            "chunk_id": chunk.chunk_id,
+                        }
+                        for chunk in chunks
+                    ],
+                },
                 ensure_ascii=False,
             ),
             encoding="utf-8",

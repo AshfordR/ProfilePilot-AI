@@ -14,6 +14,7 @@ from slowapi.util import get_remote_address
 from app.api.routes import auth, chat, health, ingest, knowledge
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.rag.embeddings import EmbeddingService
 from app.rag.pipeline import RagPipeline
 from app.rag.retriever import Retriever
 from app.llm.gemini import GeminiProvider
@@ -40,10 +41,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         data_dir = Path(app_settings.data_dir)
         if not data_dir.is_absolute():
             data_dir = base_dir / data_dir
+        embeddings = EmbeddingService(
+            api_key=app_settings.gemini_api_key,
+            model=app_settings.gemini_embedding_model,
+            dimensions=app_settings.gemini_embedding_dimensions,
+            base_url=app_settings.gemini_api_base_url,
+        )
         rag_pipeline = RagPipeline(
             knowledge_dir=knowledge_dir,
             data_dir=data_dir,
-            embedding_model=app_settings.embedding_model,
+            embeddings=embeddings,
             chunk_size=app_settings.chunk_size,
             chunk_overlap=app_settings.chunk_overlap,
             retrieval_top_k=app_settings.retrieval_top_k,
@@ -56,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     ".md",
                     ".markdown",
                 }:
-                    rag_pipeline.ingest_upload(
+                    await rag_pipeline.ingest_upload(
                         knowledge_file.name,
                         knowledge_file.read_bytes(),
                     )

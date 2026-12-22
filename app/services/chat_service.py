@@ -65,8 +65,18 @@ class ChatService:
                 sources=[],
             )
 
+        if not self.retriever.is_ready:
+            return ChatResponse(
+                answer=(
+                    "The knowledge index is not ready. Please retry after an administrator "
+                    "uploads the CV or other approved knowledge documents."
+                ),
+                conversation_id=current_conversation,
+                sources=[],
+            )
+
         retrieval_query = " ".join([*prior_user_questions[-2:], question])
-        results = self.retriever.search(retrieval_query)
+        results = await self.retriever.search(retrieval_query)
         if not results:
             return ChatResponse(
                 answer=(

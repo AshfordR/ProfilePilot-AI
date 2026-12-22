@@ -18,7 +18,16 @@ class Retriever:
         self.top_k = top_k
         self.minimum_score = minimum_score
 
-    def search(self, question: str) -> list[SearchResult]:
-        query_vector = self.embeddings.embed([question])
+    @property
+    def is_ready(self) -> bool:
+        return self.store.status["status"] == "ready"
+
+    async def search(self, question: str) -> list[SearchResult]:
+        if not self.is_ready:
+            return []
+        query_vector = await self.embeddings.embed(
+            [question],
+            task_type="RETRIEVAL_QUERY",
+        )
         results = self.store.search(query_vector[0], self.top_k)
         return [result for result in results if result.score >= self.minimum_score]

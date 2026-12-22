@@ -2,9 +2,8 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    DATA_DIR=/app/data \
-    KNOWLEDGE_DIR=/app/knowledge \
-    HF_HOME=/app/data/huggingface \
+    DATA_DIR=/tmp/ashford-ai/data \
+    KNOWLEDGE_DIR=/tmp/ashford-ai/knowledge \
     PORT=8000
 
 RUN apt-get update \
@@ -17,8 +16,8 @@ COPY app ./app
 RUN pip install --no-cache-dir .
 
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin app \
-    && mkdir -p /app/data /app/knowledge \
-    && chown -R app:app /app
+    && mkdir -p /tmp/ashford-ai/data /tmp/ashford-ai/knowledge \
+    && chown -R app:app /tmp/ashford-ai
 
 USER 10001:10001
 EXPOSE 8000

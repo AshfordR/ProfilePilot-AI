@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
@@ -27,7 +27,6 @@ class Settings(BaseSettings):
     jwt_issuer: str = "ashford-ai-portfolio-assistant"
     access_token_expire_minutes: Annotated[int, Field(ge=5, le=1440)] = 30
     rate_limit_per_minute: Annotated[int, Field(ge=1, le=1000)] = 60
-    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     knowledge_dir: str = "knowledge"
     data_dir: str = "data"
     chunk_size: Annotated[int, Field(ge=100, le=5000)] = 700
@@ -37,6 +36,8 @@ class Settings(BaseSettings):
     retrieval_min_score: Annotated[float, Field(ge=0.0, le=1.0)] = 0.35
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-flash-latest"
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_embedding_dimensions: Literal[768, 1536, 3072] = 768
     gemini_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     conversation_ttl_seconds: Annotated[int, Field(ge=60, le=86_400)] = 1800
     conversation_max_messages: Annotated[int, Field(ge=2, le=40)] = 12

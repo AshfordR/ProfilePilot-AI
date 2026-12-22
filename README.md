@@ -4,7 +4,7 @@ Independent FastAPI service for a professional-domain Ashford Rebelo portfolio a
 
 ## Phase 6 status
 
-The API foundation, JWT authentication, PDF/Markdown ingestion, chunking with source metadata, local embeddings, FAISS indexing, semantic retrieval, and grounded Gemini chat are implemented. Phase 5 adds bounded in-memory follow-up context and stable source chunk references.
+The API foundation, JWT authentication, PDF/Markdown ingestion, chunking with source metadata, Gemini-hosted embeddings, FAISS indexing, semantic retrieval, and grounded Gemini chat are implemented. Phase 5 adds bounded in-memory follow-up context and stable source chunk references.
 Chat supports bounded in-memory follow-up context with configurable idle expiration, history length, and conversation count. Context is used only to resolve follow-up references; answers remain grounded in the currently retrieved knowledge, and responses identify their source chunks.
 The test suite covers the API, authentication, CORS, ingestion authorization, RAG extraction/index persistence, grounded chat, and conversation limits. A Dockerfile is provided for independent deployment.
 
@@ -42,9 +42,10 @@ uvicorn app.main:app --reload
 - PDF text is extracted page-by-page with PyMuPDF.
 - Markdown is decoded as UTF-8.
 - Text is chunked with overlap and retains document, page, checksum, and chunk metadata.
-- Embeddings use `sentence-transformers/all-MiniLM-L6-v2`.
-- FAISS stores normalized vectors and persists atomically to `data/knowledge.faiss` and `data/knowledge.json`.
+- Embeddings use Gemini's `gemini-embedding-001` model with `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY` task types and 768 dimensions by default.
+- Embedding vectors are normalized and stored in FAISS at `data/knowledge.faiss`; chunk metadata is stored in `data/knowledge.json`.
 - Retrieval applies a configurable minimum relevance score.
+- The embedding model is hosted; no local transformer model is loaded. Retrieval and ingestion call the Gemini API asynchronously.
 - Conversation context is process-local and is not shared across service instances or retained after restart.
 - Context limits are configurable with `CONVERSATION_TTL_SECONDS`, `CONVERSATION_MAX_MESSAGES`, and `CONVERSATION_MAX_COUNT`.
 
@@ -62,18 +63,17 @@ Build and run locally:
 
 ```powershell
 docker build -t ashford-ai-portfolio-assistant .
-docker run --rm -p 8000:8000 --env-file .env `
-  -v ashford-ai-data:/app/data `
-  -v ashford-ai-knowledge:/app/knowledge `
-  ashford-ai-portfolio-assistant
+docker run --rm -p 8000:8000 --env-file .env ashford-ai-portfolio-assistant
 ```
 
 For a container-capable Python host:
 
 1. Configure the repository root as the build context and use the included `Dockerfile`.
-2. Set `GEMINI_API_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and a random `JWT_SECRET_KEY` of at least 32 bytes as hosting secrets. Set `CORS_ORIGINS` to the approved portfolio origin(s), without a path.
+2. Set `GEMINI_API_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and a random `JWT_SECRET_KEY` of at least 32 bytes as hosting secrets. The Gemini key is used by both text embedding and response generation. Set `CORS_ORIGINS` to approved portfolio origins, without paths.
 3. Configure the host's HTTP health check to `GET /health`, and expose the container's configured `PORT`.
-4. Attach persistent storage at both `/app/data` and `/app/knowledge`. The FAISS index, uploaded documents, and local embedding-model cache use these paths.
-5. After deployment, upload the CV PDF through the JWT-protected `POST /api/ingest` endpoint, then verify `GET /api/knowledge/status` reports indexed documents and chunks and perform a grounded chat check.
+4. No persistent disk is required. `DATA_DIR` and `KNOWLEDGE_DIR` default to ephemeral paths inside the container.
+5. After deployment, obtain an admin JWT and upload the CV PDF through the protected `POST /api/ingest` endpoint. Check `GET /api/knowledge/status` before chat; when it reports `not_ready` after an instance reset, upload the CV again.
 
-The image starts one Uvicorn worker deliberately: conversation context is process-local, and each worker would maintain a separate FAISS/model instance. Keep the service to one instance unless conversation storage and knowledge indexing are moved to shared infrastructure. The first embedding-model download can make initial ingestion slow and requires outbound access to the model host. Confirm the selected host's memory, disk, request-timeout, and persistent-volume limits before production use.
+The CV text chunks and user queries are sent to Gemini for embeddings; retrieved evidence is also sent to Gemini for generation. The image starts one Uvicorn worker deliberately: conversation context and the FAISS index are process-local. Keep the service to one worker and instance unless those are moved to shared infrastructure. The CV and FAISS index are lost whenever the host resets ephemeral storage; manually re-upload the CV before relying on chat after such a reset. Gemini embedding and generation requests require outbound access and are subject to the provider's quotas and terms.
+
+On migration, an old FAISS index with a different embedding model or vector dimension is reported as `not_ready` and left untouched until the source documents are re-ingested.
