@@ -1,4 +1,6 @@
 import logging
+import base64
+import binascii
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -25,6 +27,23 @@ logger = logging.getLogger(__name__)
 
 RENDER_SECRET_CV_PATH = Path("/etc/secrets/Ashford_Rebelo_CV.pdf")
 LOCAL_CV_FILENAME = "Ashford_Rebelo_CV.pdf"
+
+
+def read_cv_bytes(cv_file: Path) -> bytes:
+    data = cv_file.read_bytes()
+    if data.startswith(b"%PDF"):
+        return data
+
+    compact = b"".join(data.split())
+    if compact.startswith(b"data:application/pdf;base64,"):
+        compact = compact.split(b",", 1)[1]
+    try:
+        decoded = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Configured CV is neither a PDF nor valid Base64") from exc
+    if not decoded.startswith(b"%PDF"):
+        raise ValueError("Decoded CV data is not a PDF")
+    return decoded
 
 
 def locate_configured_cv(
@@ -91,7 +110,7 @@ async def recover_knowledge_base(
         try:
             result = await rag_pipeline.ingest_upload(
                 recovery_file.name,
-                recovery_file.read_bytes(),
+                read_cv_bytes(recovery_file),
             )
         except EmbeddingProviderError as exc:
             logger.error(
@@ -104,6 +123,14 @@ async def recover_knowledge_base(
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             logger.error(
                 "Automatic knowledge ingestion failed "
+                "(document=%s, error_type=%s)",
+                recovery_file.name,
+                type(exc).__name__,
+            )
+            return False
+        except Exception as exc:
+            logger.error(
+                "Automatic knowledge ingestion failed unexpectedly "
                 "(document=%s, error_type=%s)",
                 recovery_file.name,
                 type(exc).__name__,

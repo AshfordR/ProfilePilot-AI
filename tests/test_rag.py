@@ -2,6 +2,7 @@ from pathlib import Path
 import asyncio
 
 import numpy as np
+import base64
 
 from app.rag.chunker import chunk_text
 from app.rag.embeddings import EmbeddingService
@@ -10,7 +11,7 @@ from app.rag.pipeline import RagPipeline
 from app.rag.retriever import Retriever
 from app.rag.store import FaissStore
 from app.rag.embeddings import EmbeddingProviderError
-from app.main import recover_knowledge_base
+from app.main import read_cv_bytes, recover_knowledge_base
 import pymupdf
 
 
@@ -177,6 +178,26 @@ def test_retriever_skips_embedding_when_index_is_not_ready():
     assert asyncio.run(retriever.search("What projects has Ashford built?")) == []
 
 
+def test_read_cv_bytes_decodes_render_secret_base64(tmp_path: Path):
+    pdf_bytes = b"%PDF-1.4\nsample"
+    cv_path = tmp_path / "Ashford_Rebelo_CV.pdf"
+    cv_path.write_text(base64.b64encode(pdf_bytes).decode("ascii"), encoding="ascii")
+
+    assert read_cv_bytes(cv_path) == pdf_bytes
+
+
+def test_read_cv_bytes_rejects_invalid_secret(tmp_path: Path):
+    cv_path = tmp_path / "Ashford_Rebelo_CV.pdf"
+    cv_path.write_text("not a pdf", encoding="ascii")
+
+    try:
+        read_cv_bytes(cv_path)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Invalid secret should be rejected")
+
+
 def test_startup_recovers_missing_index_from_configured_cv(tmp_path: Path):
     pdf = pymupdf.open()
     page = pdf.new_page()
@@ -184,7 +205,7 @@ def test_startup_recovers_missing_index_from_configured_cv(tmp_path: Path):
     cv_bytes = pdf.tobytes()
     pdf.close()
     cv_path = tmp_path / "Ashford_Rebelo_CV.pdf"
-    cv_path.write_bytes(cv_bytes)
+    cv_path.write_text(base64.b64encode(cv_bytes).decode("ascii"), encoding="ascii")
 
     class FakeEmbeddings:
         dimensions = 2
