@@ -24,28 +24,30 @@ PROFESSIONAL_TERMS = (
     "docker",
 )
 
-EMPLOYMENT_TERMS = (
+PROFILE_TOPIC_TERMS = (
+    "about",
+    "background",
+    "biography",
+    "bio",
+    "introduction",
+    "introduce",
+    "personal",
     "company",
     "employer",
     "working",
     "work",
     "works",
+    "worked",
     "employed",
     "job",
     "designation",
     "role",
     "title",
     "position",
-)
-
-EXPERIENCE_TERMS = (
     "experience",
     "years",
     "year",
     "career",
-)
-
-TECHNOLOGY_TERMS = (
     "technology",
     "technologies",
     "tech",
@@ -53,36 +55,88 @@ TECHNOLOGY_TERMS = (
     "tools",
     "framework",
     "frameworks",
+    "skill",
+    "skills",
+    "expertise",
+    "project",
+    "projects",
+    "achievement",
+    "achievements",
+    "award",
+    "awards",
+    "recognition",
+    "recognitions",
+    "education",
+    "certification",
+    "certifications",
+    "degree",
+    "college",
+    "portfolio",
+    "resume",
+    "cv",
+    "published",
+    "goal",
+    "goals",
+    "interest",
+    "interests",
+    "abroad",
+    "opportunity",
+    "opportunities",
+    "relocation",
+    "open",
+    "contact",
+    "email",
+    "phone",
+    "linkedin",
+    "github",
 )
 
-PORTFOLIO_SUBJECT_TERMS = (
-    "ashford",
-    "his",
-    "he",
-    "him",
-    "your",
-    "yourself",
+PORTFOLIO_SUBJECT_TERMS = ("ashford", "his", "he", "him", "your", "yourself")
+
+CONFIDENTIAL_REQUEST_PATTERN = re.compile(
+    r"\b("
+    r"confidential|private|secret|password|credential|credentials|api[_ -]?key|"
+    r"access[_ -]?token|auth[_ -]?token|unpublished|internal[_ -]?only|"
+    r"private[_ -]?company|customer[_ -]?data|client[_ -]?data|"
+    r"salary|salary[_ -]?details|bank[_ -]?details|home[_ -]?address"
+    r")\b",
+    re.IGNORECASE,
 )
 
+CONFIDENTIAL_CLIENT_PATTERN = re.compile(
+    r"\b("
+    r"(?:client|customer|company)[^?.]*(?:confidential|private|secret|internal|credential|"
+    r"password|token|data)|"
+    r"(?:confidential|private|secret|internal)[^?.]*(?:client|customer|company|project)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def is_confidential_request(question: str) -> bool:
+    normalized = re.sub(r"\s+", " ", question).strip()
+    return bool(
+        CONFIDENTIAL_REQUEST_PATTERN.search(normalized)
+        or CONFIDENTIAL_CLIENT_PATTERN.search(normalized)
+    )
 
 def validate_professional_domain(question: str) -> bool:
+    if is_confidential_request(question):
+        return False
     normalized = re.sub(r"[^\w\s]", " ", question.lower())
     normalized = re.sub(r"\s+", " ", normalized).strip()
     words = set(normalized.split())
     if not words:
         return False
 
+    has_portfolio_subject = bool(words & set(PORTFOLIO_SUBJECT_TERMS))
+    if has_portfolio_subject:
+        if bool(words & set(PROFILE_TOPIC_TERMS)):
+            return True
+        if re.search(r"\b(who|what|where|which|how|does|do|is|are|can|could|tell|show)\b", normalized):
+            return True
+
     for term in PROFESSIONAL_TERMS:
         if re.search(rf"\b{re.escape(term)}\b", normalized):
             return True
-
-    has_portfolio_subject = bool(words & set(PORTFOLIO_SUBJECT_TERMS))
-    if not has_portfolio_subject:
-        return False
-
-    return bool(
-        words & set(EMPLOYMENT_TERMS)
-        or words & set(EXPERIENCE_TERMS)
-        or words & set(TECHNOLOGY_TERMS)
-        or bool(re.search(r"\b(project|projects|award|awards|education|certification|certifications|skill|skills)\b", normalized))
-    )
+    return False

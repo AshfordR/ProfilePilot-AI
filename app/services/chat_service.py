@@ -8,7 +8,10 @@ from app.rag.models import SearchResult
 from app.rag.retriever import Retriever
 from app.schemas.chat import ChatResponse, ChatSource
 from app.services.conversation_store import ConversationStore
-from app.services.domain_guard import validate_professional_domain
+from app.services.domain_guard import (
+    is_confidential_request,
+    validate_professional_domain,
+)
 
 _MARKDOWN_ESCAPE_RE = re.compile(r"```[\s\S]*?```|`[^`\n]+`|(\\+)([*_#])")
 
@@ -72,8 +75,6 @@ CONTEXTUAL_REFERENCES = {
     "their",
     "those",
     "these",
-    "his",
-    "her",
     "its",
     "there",
     "more",
@@ -82,6 +83,11 @@ CONTEXTUAL_REFERENCES = {
     "expand",
     "explain",
     "detail",
+    "achievements",
+    "project",
+    "projects",
+    "awards",
+    "skills",
 }
 
 
@@ -108,6 +114,16 @@ class ChatService:
             and len(words) <= 12
             and bool(words & CONTEXTUAL_REFERENCES)
         )
+
+        if is_confidential_request(question):
+            return ChatResponse(
+                answer=(
+                    "I can only discuss Ashford Rebelo's public professional portfolio information "
+                    "and cannot provide confidential, private, credential, or unpublished client details."
+                ),
+                conversation_id=current_conversation,
+                sources=[],
+            )
 
         if not validate_professional_domain(question) and not is_contextual_follow_up:
             return ChatResponse(
@@ -151,6 +167,8 @@ class ChatService:
             "You are Ashford Rebelo's professional portfolio assistant. "
             "Answer only from the evidence provided. Do not invent facts, infer confidential "
             "project details, or claim implementation beyond the source text. "
+            "Never disclose credentials, secrets, private personal details, unpublished client "
+            "information, or confidential company data. "
             "Answer the user's question directly and concisely when the evidence identifies it. "
             "Do not repeat document filenames or page numbers as the answer; they belong only in source citations. "
             "If the evidence is insufficient, say so clearly rather than guessing. "

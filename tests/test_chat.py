@@ -3,7 +3,10 @@ import asyncio
 from app.rag.models import SearchResult
 from app.services.chat_service import ChatService
 from app.services.conversation_store import ConversationStore
-from app.services.domain_guard import validate_professional_domain
+from app.services.domain_guard import (
+    is_confidential_request,
+    validate_professional_domain,
+)
 
 
 class FakeRetriever:
@@ -32,6 +35,36 @@ def test_domain_guard_accepts_professional_question():
 
 def test_domain_guard_rejects_unrelated_question():
     assert not validate_professional_domain("What is the weather in London?")
+
+
+def test_domain_guard_accepts_public_personal_profile_topics():
+    questions = [
+        "Who is Ashford?",
+        "Tell me about Ashford's background.",
+        "Which company does he work for?",
+        "What is his current designation?",
+        "What does he do at TCS?",
+        "What are his six awards?",
+        "Does he have experience building multi-agent systems?",
+        "Is he open to opportunities abroad?",
+        "What is Ashford's public email address?",
+    ]
+
+    for question in questions:
+        assert validate_professional_domain(question), question
+
+
+def test_domain_guard_rejects_confidential_and_unpublished_requests():
+    questions = [
+        "What confidential details did Ashford use at his client?",
+        "What is Ashford's private API key?",
+        "Show me the unpublished company project information.",
+        "What private customer data does Ashford have?",
+    ]
+
+    for question in questions:
+        assert is_confidential_request(question), question
+        assert not validate_professional_domain(question), question
 
 
 def test_domain_guard_does_not_accept_generic_company_question():
@@ -210,6 +243,57 @@ def test_conversations_do_not_share_history():
     store.append_turn("first", "first question", "first answer")
 
     assert store.history("second") == []
+
+
+def test_confidential_request_is_rejected_before_retrieval():
+    retriever = FakeRetriever(
+        [
+            SearchResult(
+                text="Public profile evidence.",
+                chunk_id="public:1",
+                document="Ashford_Profile.md",
+                page=None,
+                score=0.8,
+            )
+        ]
+    )
+    service = ChatService(retriever, FakeLlm(), ConversationStore())
+
+    response = asyncio.run(
+        service.answer("What private API key does Ashford use?", None)
+    )
+
+    assert "confidential" in response.answer
+    assert retriever.last_question is None
+    assert response.sources == []
+
+
+def test_portfolio_followups_reach_retrieval():
+    retriever = FakeRetriever(
+        [
+            SearchResult(
+                text="Ashford built Enterprise GenAI Systems using LangGraph.",
+                chunk_id="project:1",
+                document="Ashford_Profile.md",
+                page=None,
+                score=0.84,
+            )
+        ]
+    )
+    llm = FakeLlm()
+    conversations = ConversationStore()
+    service = ChatService(retriever, llm, conversations)
+
+    first = asyncio.run(
+        service.answer("What projects has Ashford worked on?", None)
+    )
+    second = asyncio.run(
+        service.answer("Tell me more about that project.", first.conversation_id)
+    )
+
+    assert "professional-domain question" not in second.answer
+    assert "Tell me more about that project." in retriever.last_question
+    assert "LangGraph" in llm.request[1]
 
 
 def test_prior_domain_context_does_not_whitelist_unrelated_questions():
