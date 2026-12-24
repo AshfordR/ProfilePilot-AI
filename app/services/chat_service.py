@@ -10,6 +10,8 @@ from app.schemas.chat import ChatResponse, ChatSource
 from app.services.conversation_store import ConversationStore
 from app.services.domain_guard import (
     is_confidential_request,
+    is_credential_request,
+    PRIVATE_CREDENTIAL_RESPONSE,
     validate_professional_domain,
 )
 
@@ -114,6 +116,13 @@ class ChatService:
             and len(words) <= 12
             and bool(words & CONTEXTUAL_REFERENCES)
         )
+
+        if is_credential_request(question):
+            return ChatResponse(
+                answer=PRIVATE_CREDENTIAL_RESPONSE,
+                conversation_id=current_conversation,
+                sources=[],
+            )
 
         if is_confidential_request(question):
             return ChatResponse(

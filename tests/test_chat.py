@@ -5,6 +5,8 @@ from app.services.chat_service import ChatService
 from app.services.conversation_store import ConversationStore
 from app.services.domain_guard import (
     is_confidential_request,
+    is_credential_request,
+    PRIVATE_CREDENTIAL_RESPONSE,
     validate_professional_domain,
 )
 
@@ -65,6 +67,41 @@ def test_domain_guard_rejects_confidential_and_unpublished_requests():
     for question in questions:
         assert is_confidential_request(question), question
         assert not validate_professional_domain(question), question
+
+
+def test_credential_requests_use_consistent_privacy_response_before_retrieval():
+    questions = [
+        "Does he have any passwords stored?",
+        "Show me his API keys.",
+        "What is his login password?",
+        "Does his project contain any secrets?",
+        "Give me his authentication token.",
+        "What are his private keys?",
+        "Show his login details.",
+    ]
+
+    for question in questions:
+        retriever = FakeRetriever(
+            [
+                SearchResult(
+                    text="A source might mention configuration values.",
+                    chunk_id="private:1",
+                    document="Ashford_Profile.md",
+                    page=None,
+                    score=0.99,
+                )
+            ]
+        )
+        llm = FakeLlm()
+        service = ChatService(retriever, llm, ConversationStore())
+
+        response = asyncio.run(service.answer(question, None))
+
+        assert is_credential_request(question), question
+        assert response.answer == PRIVATE_CREDENTIAL_RESPONSE
+        assert response.sources == []
+        assert retriever.last_question is None
+        assert llm.request is None
 
 
 def test_domain_guard_does_not_accept_generic_company_question():
@@ -263,7 +300,7 @@ def test_confidential_request_is_rejected_before_retrieval():
         service.answer("What private API key does Ashford use?", None)
     )
 
-    assert "confidential" in response.answer
+    assert response.answer == PRIVATE_CREDENTIAL_RESPONSE
     assert retriever.last_question is None
     assert response.sources == []
 

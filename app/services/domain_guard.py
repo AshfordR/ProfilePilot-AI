@@ -112,6 +112,26 @@ CONFIDENTIAL_CLIENT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+CREDENTIAL_REQUEST_PATTERN = re.compile(
+    r"\b("
+    r"passwords?|api[_ -]?keys?|access[_ -]?tokens?|authentication[_ -]?tokens?|"
+    r"auth[_ -]?tokens?|authentication[_ -]?credentials?|login[_ -]?details?|"
+    r"login[_ -]?passwords?|private[_ -]?keys?|secrets?|secret[_ -]?keys?|"
+    r"credentials?"
+    r")\b",
+    re.IGNORECASE,
+)
+
+PRIVATE_CREDENTIAL_RESPONSE = (
+    "I can't provide or verify private credentials, passwords, API keys, "
+    "or authentication details."
+)
+
+
+def is_credential_request(question: str) -> bool:
+    normalized = re.sub(r"\s+", " ", question).strip()
+    return bool(CREDENTIAL_REQUEST_PATTERN.search(normalized))
+
 
 def is_confidential_request(question: str) -> bool:
     normalized = re.sub(r"\s+", " ", question).strip()
