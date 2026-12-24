@@ -34,6 +34,75 @@ def test_domain_guard_rejects_unrelated_question():
     assert not validate_professional_domain("What is the weather in London?")
 
 
+def test_domain_guard_does_not_accept_generic_company_question():
+    assert not validate_professional_domain("Which company makes this product?")
+
+
+def test_domain_guard_accepts_current_employment_questions():
+    questions = [
+        "Which company is he working for?",
+        "What is his current designation?",
+        "How many years of experience does he have?",
+        "What technologies does he use?",
+        "What projects has he worked on?",
+    ]
+
+    for question in questions:
+        assert validate_professional_domain(question), question
+
+
+def test_professional_employment_questions_reach_retrieval():
+    evidence_by_question = {
+        "Which company is he working for?": (
+            "Ashford works at Tata Consultancy Services.",
+            "Tata Consultancy Services",
+        ),
+        "What is his current designation?": (
+            "Ashford's role is Generative AI Engineer.",
+            "Generative AI Engineer",
+        ),
+        "How many years of experience does he have?": (
+            "Ashford has approximately two years of production Generative AI experience.",
+            "experience",
+        ),
+        "What technologies does he use?": (
+            "Ashford uses Python, FastAPI, LangGraph, and Apache Solr.",
+            "Python",
+        ),
+        "What projects has he worked on?": (
+            "Ashford worked on Enterprise GenAI Systems and the Dog Emotion Classification project.",
+            "Enterprise GenAI Systems",
+        ),
+    }
+
+    for question, (evidence_text, expected_evidence) in evidence_by_question.items():
+        retriever = FakeRetriever(
+            [
+                SearchResult(
+                    text=evidence_text,
+                    chunk_id="professional:1",
+                    document="Ashford_Profile.md",
+                    page=None,
+                    score=0.82,
+                )
+            ]
+        )
+        llm = FakeLlm()
+        service = ChatService(
+            retriever=retriever,
+            llm=llm,
+            conversations=ConversationStore(),
+        )
+
+        response = asyncio.run(service.answer(question, None))
+
+        assert "professional-domain question" not in response.answer
+        assert retriever.last_question is not None
+        assert expected_evidence in llm.request[1]
+        assert "Do not repeat document filenames or page numbers" in llm.request[0]
+        assert response.sources[0].document == "Ashford_Profile.md"
+
+
 def test_chat_returns_structured_sources():
     retriever = FakeRetriever(
         [
