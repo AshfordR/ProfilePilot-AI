@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 from app.rag.embeddings import EmbeddingService
 from app.rag.loaders import ingest_bytes
@@ -42,11 +43,13 @@ class RagPipeline:
 
         chunks_by_document: dict[str, list] = {}
         for filename, data in documents:
+            source = self._source_kind(filename)
             chunks = ingest_bytes(
                 data,
                 filename=filename,
                 chunk_size=self.chunk_size,
                 overlap=self.chunk_overlap,
+                source=source,
             )
             if not chunks:
                 raise ValueError(f"Document contained no usable text: {filename}")
@@ -63,6 +66,7 @@ class RagPipeline:
             for chunks in chunks_by_document.values()
             for chunk in chunks
         )
+        all_chunks = self._deduplicate_chunks(all_chunks)
         all_vectors = await self.embeddings.embed(
             [chunk.text for chunk in all_chunks],
             task_type="RETRIEVAL_DOCUMENT",
@@ -80,3 +84,39 @@ class RagPipeline:
             }
             for filename, chunks in chunks_by_document.items()
         ]
+
+    @staticmethod
+    def _source_kind(filename: str) -> str:
+        name = filename.lower()
+        if "profile" in name or "portfolio" in name:
+            return "structured_profile"
+        if "cv" in name or "resume" in name:
+            return "cv"
+        suffix = Path(filename).suffix.lower()
+        if suffix in {".md", ".markdown"}:
+            return "portfolio"
+        return "document"
+
+    @staticmethod
+    def _deduplicate_chunks(chunks: list) -> list:
+        priority = {
+            "structured_profile": 0,
+            "portfolio": 1,
+            "cv": 2,
+            "document": 3,
+        }
+
+        def identity(chunk) -> str:
+            normalized = re.sub(r"\s+", " ", chunk.text).strip().lower()
+            return normalized
+
+        selected: dict[str, object] = {}
+        for chunk in chunks:
+            key = identity(chunk)
+            existing = selected.get(key)
+            if existing is None:
+                selected[key] = chunk
+                continue
+            if priority.get(chunk.source, 99) < priority.get(existing.source, 99):
+                selected[key] = chunk
+        return list(selected.values())

@@ -70,6 +70,8 @@ class FaissStore:
                     page=item["page"],
                     checksum=item["checksum"],
                     chunk_id=item["chunk_id"],
+                    source=item.get("source", "unknown"),
+                    section=item.get("section"),
                 )
                 for item in raw_chunks
             ]
@@ -112,6 +114,8 @@ class FaissStore:
                             "page": chunk.page,
                             "checksum": chunk.checksum,
                             "chunk_id": chunk.chunk_id,
+                            "source": chunk.source,
+                            "section": chunk.section,
                         }
                         for chunk in chunks
                     ],
@@ -142,6 +146,7 @@ class FaissStore:
                     document=chunk.document,
                     page=chunk.page,
                     score=float(score),
+                    source=chunk.source,
                 )
             )
         return results
@@ -153,3 +158,23 @@ class FaissStore:
             "documents": len({chunk.document for chunk in self.chunks}),
             "chunks": len(self.chunks),
         }
+
+    @property
+    def sources(self) -> dict[str, dict[str, object]]:
+        summary: dict[str, dict[str, object]] = {}
+        for chunk in self.chunks:
+            source = chunk.source or "unknown"
+            entry = summary.setdefault(
+                source,
+                {"documents": 0, "chunks": 0, "files": []},
+            )
+            entry["chunks"] = int(entry["chunks"]) + 1
+            files = entry["files"]
+            if isinstance(files, list) and chunk.document not in files:
+                files.append(chunk.document)
+                entry["documents"] = len(files)
+        for entry in summary.values():
+            files = entry["files"]
+            if isinstance(files, list):
+                files.sort()
+        return summary

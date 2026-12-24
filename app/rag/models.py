@@ -8,6 +8,8 @@ class Chunk:
     page: int | None
     checksum: str
     chunk_id: str
+    source: str = "unknown"
+    section: str | None = None
 
 
 @dataclass(frozen=True)
@@ -17,3 +19,4 @@ class SearchResult:
     document: str
     page: int | None
     score: float
+    source: str = "unknown"

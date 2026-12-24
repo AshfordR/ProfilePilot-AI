@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 RENDER_SECRET_CV_PATH = Path("/etc/secrets/Ashford_Rebelo_CV.pdf")
 LOCAL_CV_FILENAME = "Ashford_Rebelo_CV.pdf"
+PROFILE_KNOWLEDGE_FILENAME = "Ashford_Profile.md"
 
 
 def read_cv_bytes(cv_file: Path) -> bytes:
@@ -105,37 +106,50 @@ async def recover_knowledge_base(
     else:
         recovery_files = [cv_file]
 
-    result: dict[str, int | str] | None = None
-    for recovery_file in recovery_files:
-        try:
-            result = await rag_pipeline.ingest_upload(
-                recovery_file.name,
-                read_cv_bytes(recovery_file),
-            )
-        except EmbeddingProviderError as exc:
-            logger.error(
-                "Automatic knowledge ingestion failed due to the embedding provider "
-                "(document=%s, error=%s)",
-                recovery_file.name,
-                str(exc),
-            )
-            return False
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
-            logger.error(
-                "Automatic knowledge ingestion failed "
-                "(document=%s, error_type=%s)",
-                recovery_file.name,
-                type(exc).__name__,
-            )
-            return False
-        except Exception as exc:
-            logger.error(
-                "Automatic knowledge ingestion failed unexpectedly "
-                "(document=%s, error_type=%s)",
-                recovery_file.name,
-                type(exc).__name__,
-            )
-            return False
+    profile_candidates = [
+        base_dir / "knowledge" / PROFILE_KNOWLEDGE_FILENAME,
+        base_dir / "app" / "knowledge" / PROFILE_KNOWLEDGE_FILENAME,
+    ]
+    profile_file = next(
+        (candidate for candidate in profile_candidates if candidate.is_file()),
+        None,
+    )
+    if profile_file is not None and profile_file not in recovery_files:
+        recovery_files.append(profile_file)
+
+    result: list[dict[str, int | str]] | None = None
+    try:
+        documents: list[tuple[str, bytes]] = []
+        for recovery_file in recovery_files:
+            if recovery_file.suffix.lower() in {".md", ".markdown"}:
+                documents.append((recovery_file.name, recovery_file.read_bytes()))
+            else:
+                documents.append((recovery_file.name, read_cv_bytes(recovery_file)))
+        result = await rag_pipeline.ingest_documents(documents)
+    except EmbeddingProviderError as exc:
+        logger.error(
+            "Automatic knowledge ingestion failed due to the embedding provider "
+            "(documents=%s, error=%s)",
+            ",".join(path.name for path in recovery_files),
+            str(exc),
+        )
+        return False
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        logger.error(
+            "Automatic knowledge ingestion failed "
+            "(documents=%s, error_type=%s)",
+            ",".join(path.name for path in recovery_files),
+            type(exc).__name__,
+        )
+        return False
+    except Exception as exc:
+        logger.error(
+            "Automatic knowledge ingestion failed unexpectedly "
+            "(documents=%s, error_type=%s)",
+            ",".join(path.name for path in recovery_files),
+            type(exc).__name__,
+        )
+        return False
 
     if rag_pipeline.store.status["status"] != "ready":
         logger.error("Automatic CV ingestion completed but FAISS index is not ready")

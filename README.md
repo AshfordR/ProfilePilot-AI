@@ -92,4 +92,6 @@ For a container-capable Python host:
 
 The CV text chunks and user queries are sent to Gemini for embeddings; retrieved evidence is also sent to Gemini for generation. The image starts one Uvicorn worker deliberately: conversation context and the FAISS index are process-local. Keep the service to one worker and instance unless those are moved to shared infrastructure. The CV and FAISS index are lost whenever the host resets ephemeral storage, but startup rebuilds them from the private mounted CV. Do not add the CV or generated index/metadata files to Docker or Git. Gemini embedding and generation requests require outbound access and are subject to the provider's quotas and terms.
 
+Startup also ingests `app/knowledge/Ashford_Profile.md`, a tracked structured portfolio profile containing verified awards, experience, projects, technical skills, and education. It records `cv`, `structured_profile`, or `portfolio` source metadata for each chunk. Award queries retrieve all chunks in the structured awards section. `GET /api/knowledge/status` reports aggregate counts plus per-source document names and chunk counts.
+
 On migration, an old FAISS index with a different embedding model or vector dimension is reported as `not_ready` and left untouched until the source documents are re-ingested.

@@ -6,10 +6,11 @@ import base64
 
 from app.rag.chunker import chunk_text
 from app.rag.embeddings import EmbeddingService
-from app.rag.loaders import extract_markdown, extract_pdf
+from app.rag.loaders import extract_markdown, extract_pdf, ingest_bytes
 from app.rag.pipeline import RagPipeline
 from app.rag.retriever import Retriever
 from app.rag.store import FaissStore
+from app.rag.models import Chunk, SearchResult
 from app.rag.embeddings import EmbeddingProviderError
 from app.main import read_cv_bytes, recover_knowledge_base
 import pymupdf
@@ -314,3 +315,109 @@ def test_startup_skips_duplicate_ingestion_when_index_is_ready(tmp_path: Path):
     )
 
     assert recovered is True
+
+
+def test_structured_profile_contains_all_six_portfolio_awards():
+    profile_path = Path(__file__).resolve().parents[1] / "app" / "knowledge" / "Ashford_Profile.md"
+    chunks = extract_markdown(
+        profile_path.read_bytes(),
+        filename="Ashford_Profile.md",
+        chunk_size=700,
+        overlap=120,
+        source="structured_profile",
+    )
+
+    awards_chunks = [chunk for chunk in chunks if chunk.section == "awards"]
+    award_text = "\n".join(chunk.text for chunk in awards_chunks)
+    for award in [
+        "Technical Excellence Award",
+        "Innovation Superstar Award",
+        "Star of the Quarter Award",
+        "Innovation Spark Award",
+        "Applause Award",
+        "On The Spot Award",
+    ]:
+        assert award in award_text
+    assert all(chunk.source == "structured_profile" for chunk in awards_chunks)
+
+
+def test_award_query_retrieves_complete_structured_award_section():
+    class AwardStore:
+        status = {"status": "ready"}
+        chunks = [
+            Chunk(
+                text="- Technical Excellence Award\n- Innovation Superstar Award",
+                document="Ashford_Profile.md",
+                page=None,
+                checksum="a" * 64,
+                chunk_id="award:1",
+                source="structured_profile",
+                section="awards",
+            ),
+            Chunk(
+                text="- Star of the Quarter Award\n- Innovation Spark Award",
+                document="Ashford_Profile.md",
+                page=None,
+                checksum="a" * 64,
+                chunk_id="award:2",
+                source="structured_profile",
+                section="awards",
+            ),
+            Chunk(
+                text="- Applause Award\n- On The Spot Award",
+                document="Ashford_Profile.md",
+                page=None,
+                checksum="a" * 64,
+                chunk_id="award:3",
+                source="structured_profile",
+                section="awards",
+            ),
+        ]
+
+        def search(self, *_args, **_kwargs):
+            return []
+
+    class AwardEmbeddings:
+        async def embed(self, *_args, **_kwargs):
+            return np.asarray([[1.0, 0.0]], dtype=np.float32)
+
+    retriever = Retriever(AwardEmbeddings(), AwardStore(), top_k=5, minimum_score=0.35)
+    results = asyncio.run(retriever.search("List all of Ashford's awards"))
+
+    award_text = "\n".join(result.text for result in results)
+    for award in [
+        "Technical Excellence Award",
+        "Innovation Superstar Award",
+        "Star of the Quarter Award",
+        "Innovation Spark Award",
+        "Applause Award",
+        "On The Spot Award",
+    ]:
+        assert award in award_text
+
+
+def test_reingestion_replaces_document_without_duplicate_chunks(tmp_path: Path):
+    class FakeEmbeddings:
+        dimensions = 2
+        model = "gemini-embedding-001"
+
+        async def embed(self, texts, *, task_type):
+            return np.tile(np.asarray([[1.0, 0.0]], dtype=np.float32), (len(texts), 1))
+
+    pipeline = RagPipeline(
+        knowledge_dir=tmp_path / "knowledge",
+        data_dir=tmp_path / "data",
+        embeddings=FakeEmbeddings(),
+        chunk_size=700,
+        chunk_overlap=120,
+        retrieval_top_k=5,
+        retrieval_min_score=0.35,
+    )
+
+    profile = b"# Profile\nAshford is a Generative AI Engineer."
+    asyncio.run(pipeline.ingest_upload("Ashford_Profile.md", profile))
+    first_count = len(pipeline.store.chunks)
+    asyncio.run(pipeline.ingest_upload("Ashford_Profile.md", profile))
+
+    assert len(pipeline.store.chunks) == first_count
+    assert pipeline.store.status["documents"] == 1

@@ -11,6 +11,8 @@ def chunk_text(
     page: int | None,
     chunk_size: int,
     overlap: int,
+    source: str = "unknown",
+    section: str | None = None,
 ) -> list[Chunk]:
     normalized = re.sub(r"[ \t]+", " ", text)
     normalized = re.sub(r"\n{3,}", "\n\n", normalized).strip()
@@ -37,6 +39,8 @@ def chunk_text(
                     page=page,
                     checksum=checksum,
                     chunk_id=chunk_id,
+                    source=source,
+                    section=section,
                 )
             )
         start = max(end - overlap, end)

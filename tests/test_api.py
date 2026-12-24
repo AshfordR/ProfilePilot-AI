@@ -9,7 +9,12 @@ def test_knowledge_status_reports_not_ready(client):
     response = client.get("/api/knowledge/status")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "not_ready", "documents": 0, "chunks": 0}
+    assert response.json() == {
+        "status": "not_ready",
+        "documents": 0,
+        "chunks": 0,
+        "sources": {},
+    }
 
 
 def test_chat_validates_question_and_reports_not_ready(client):
